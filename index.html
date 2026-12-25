@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>صفحة جديدة • باقة بيكسل</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: #050508;
+      color: #f4f4f8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow: hidden;
+    }
+    .viewport {
+      position: relative;
+      width: min(92vw, 420px);
+      aspect-ratio: 9 / 16;
+      max-height: 76vh;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #050508;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 0 65px rgba(255, 115, 180, 0.16);
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      transform: scale(1);
+      transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    canvas.zoom {
+      transform: scale(1.18) translateY(-10px);
+    }
+    .hud {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      border: 1px solid rgba(255, 180, 215, 0.45);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12.5px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    button:active { transform: scale(0.96); }
+  </style>
+</head>
+<body>
+  <div class="viewport">
+    <canvas id="canvas" width="120" height="212"></canvas>
+  </div>
+
+  <div class="hud">
+    <button onclick="restart()">↻ إعادة الرسم</button>
+    <button onclick="toggleAudio()">🎵 تشغيل / إيقاف الصوت</button>
+  </div>
+
+  <audio id="bgMusic" src="./ssong%20.mov" loop preload="auto" playsinline></audio>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const audio = document.getElementById("bgMusic");
+
+    const W = canvas.width;
+    const H = canvas.height;
+    let voxels = [];
+    let t0 = 0;
+    let raf = null;
+
+    function buildVoxels() {
+      const off = document.createElement("canvas");
+      off.width = W;
+      off.height = H;
+      const o = off.getContext("2d");
+
+      o.fillStyle = "#050508";
+      o.fillRect(0, 0, W, H);
+
+      // أوراق خضراء متدرجة
+      const leaves = [
+        { x: 32, y: 108, rx: 24, ry: 11, rot: -0.7, c: "#1d4228" },
+        { x: 88, y: 104, rx: 25, ry: 11, rot: 0.7, c: "#173620" },
+        { x: 40, y: 80, rx: 22, ry: 10, rot: -0.95, c: "#295c38" },
+        { x: 82, y: 78, rx: 22, ry: 10, rot: 0.95, c: "#235030" },
+        { x: 60, y: 60, rx: 19, ry: 9, rot: 0.05, c: "#347047" }
+      ];
+      leaves.forEach((l) => {
+        o.save();
+        o.translate(l.x, l.y);
+        o.rotate(l.rot);
+        o.fillStyle = l.c;
+        o.beginPath();
+        o.ellipse(0, 0, l.rx, l.ry, 0, 0, Math.PI * 2);
+        o.fill();
+        o.restore();
+      });
+
+      // لفّة الورق الوردية
+      o.fillStyle = "#cf92ac";
+      o.beginPath();
+      o.moveTo(26, 120);
+      o.lineTo(94, 120);
+      o.lineTo(72, 192);
+      o.lineTo(48, 192);
+      o.closePath();
+      o.fill();
+
+      o.fillStyle = "#a3647f";
+      o.beginPath();
+      o.moveTo(26, 120);
+      o.lineTo(60, 156);
+      o.lineTo(48, 192);
+      o.closePath();
+      o.fill();
+
+      o.fillStyle = "#f2d6e2";
+      o.beginPath();
+      o.moveTo(94, 120);
+      o.lineTo(60, 156);
+      o.lineTo(72, 192);
+      o.closePath();
+      o.fill();
+
+      // ورود متداخلة
+      const roses = [
+        { x: 60, y: 105, r: 16, c: "#b95569" },
+        { x: 42, y: 113, r: 13, c: "#9d4456" },
+        { x: 78, y: 112, r: 13, c: "#cc677b" },
+        { x: 60, y: 124, r: 11, c: "#873546" }
+      ];
+      roses.forEach((rose) => {
+        o.fillStyle = rose.c;
+        o.beginPath();
+        o.arc(rose.x, rose.y, rose.r, 0, Math.PI * 2);
+        o.fill();
+        o.strokeStyle = "#ffe0ec";
+        o.lineWidth = 1.8;
+        o.beginPath();
+        o.arc(rose.x, rose.y, rose.r * 0.55, 0, Math.PI * 2);
+        o.stroke();
+      });
+
+      // أزهار زنبق وردية وفاتحة
+      const lilies = [
+        { x: 34, y: 86, c: "#ff82b4" },
+        { x: 60, y: 72, c: "#ffa0c8" },
+        { x: 87, y: 85, c: "#ff6ea7" },
+        { x: 47, y: 94, c: "#ffcce2" },
+        { x: 74, y: 95, c: "#ffb5d4" }
+      ];
+      lilies.forEach((lily) => {
+        for (let i = 0; i < 6; i++) {
+          const ang = (Math.PI * 2 * i) / 6;
+          o.save();
+          o.translate(lily.x, lily.y);
+          o.rotate(ang);
+          o.fillStyle = i % 2 === 0 ? lily.c : "#ffebf3";
+          o.beginPath();
+          o.ellipse(0, -11, 5.2, 12, 0, 0, Math.PI * 2);
+          o.fill();
+          o.restore();
+        }
+        o.fillStyle = "#ffe86b";
+        o.beginPath();
+        o.arc(lily.x, lily.y, 3, 0, Math.PI * 2);
+        o.fill();
+      });
+
+      // فراشة زرقاء أعلى اليمين
+      o.fillStyle = "#3ba4ff";
+      o.beginPath();
+      o.ellipse(98, 48, 7.5, 4.5, -0.45, 0, Math.PI * 2);
+      o.ellipse(108, 52, 6, 3.8, 0.5, 0, Math.PI * 2);
+      o.fill();
+      o.fillStyle = "#ccebff";
+      o.fillRect(102, 47, 2, 6);
+
+      const data = o.getImageData(0, 0, W, H).data;
+      const list = [];
+      const step = 2;
+
+      for (let y = 0; y < H; y += step) {
+        for (let x = 0; x < W; x += step) {
+          const i = (y * W + x) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          if (r + g + b < 26) continue;
+          const heightOrder = (H - y) / H;
+          const jitter = Math.random() * 0.26;
+          list.push({
+            x,
+            y,
+            color: `rgb(${r},${g},${b})`,
+            at: Math.min(0.95, heightOrder * 0.72 + jitter)
+          });
+        }
+      }
+      return list;
+    }
+
+    function render(now) {
+      if (!t0) t0 = now;
+      const elapsed = now - t0;
+      const duration = 9500;
+      const p = Math.min(1, elapsed / duration);
+
+      ctx.fillStyle = "#050508";
+      ctx.fillRect(0, 0, W, H);
+
+      // نجوم خفيفة
+      for (let i = 0; i < 60; i++) {
+        const sx = (i * 43) % W;
+        const sy = (i * 71) % H;
+        const alpha = 0.2 + 0.55 * Math.abs(Math.sin(elapsed * 0.002 + i));
+        ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(2)})`;
+        ctx.fillRect(sx, sy, 1, 1);
+      }
+
+      for (let i = 0; i < voxels.length; i++) {
+        const v = voxels[i];
+        if (p >= v.at) {
+          ctx.fillStyle = v.color;
+          ctx.fillRect(v.x, v.y, 2, 2);
+        }
+      }
+
+      if (p >= 0.86) canvas.classList.add("zoom");
+      if (p < 1) raf = requestAnimationFrame(render);
+    }
+
+    function restart() {
+      cancelAnimationFrame(raf);
+      canvas.classList.remove("zoom");
+      t0 = 0;
+      voxels = buildVoxels();
+      audio.play().catch(() => {});
+      raf = requestAnimationFrame(render);
+    }
+
+    function toggleAudio() {
+      if (audio.paused) audio.play().catch(() => {});
+      else audio.pause();
+    }
+
+    document.addEventListener("pointerdown", () => {
+      if (audio.paused) audio.play().catch(() => {});
+    }, { once: true });
+
+    voxels = buildVoxels();
+    raf = requestAnimationFrame(render);
+  </script>
+</body>
+</html>
